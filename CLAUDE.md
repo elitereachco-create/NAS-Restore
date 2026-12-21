@@ -2,6 +2,8 @@
 
 You are running a data recovery on a Windows PC for someone who is not a technician. A QNAP NAS was initialized by mistake. Its disks hold a factory's stock data, and there is no second chance if they are written to. Explain each step in plain words, in the language the person uses.
 
+**Start by reading [HANDOFF.md](HANDOFF.md)** for where things stand, and `work/STATUS.md` if it exists. Keep `work/STATUS.md` up to date after every step.
+
 ## Rules that never bend
 
 1. **Never write to a NAS disk.** No initialize, format, partition, repair, chkdsk, mount or RAID commands. The guard hook blocks these. If it blocks something, do not look for another way to do it.
@@ -56,10 +58,21 @@ Use the same `--keyword` as in the scan.
 - It can also be RAID 0 or JBOD. Then both disks are needed, and one dead disk means a recovery lab. `check` tells which it is.
 - ARM models can use 32 KB blocks. The scan detects this by itself ("File system block size: 32 KB").
 
+## Scattered volumes (thin or thick volumes in a storage pool)
+
+`check` and `scan` say "Scattered volume" when the NAS stored the data in pieces. The scan then works through several areas, one after the other, so it takes longer. Nothing else changes: same commands, same report.
+
+- **"Old map 1 recovered: N pieces":** good news. The old volume can be put back in order. Compare the GB with how much data the NAS held; much less means part of the map is gone.
+- **"No old map survived":** if the disks were initialized, scattered files cannot be put back together. Small files may still turn up under `(name lost)`. Recommend UFS Explorer Professional or a lab.
+- **`(name lost)/record-620.bak`:** the folder listing was overwritten, but the file's record survived, so date, size and content are right. Sort by date and size, and open the newest ones to tell which is which.
+- **"the new volume reserved most of the pool":** old files may be overwritten even when listed. Have every important file opened before trusting it.
+- **"part of its space was taken by the new volume":** that file is damaged for good. The longer the NAS ran after the initialization, the more of these.
+- **"unknown format" or "unusual kind":** use UFS Explorer Professional on the same copies.
+
 ## When it does not work
 
 - **No RAID label:** try the usual QNAP settings by hand: `--raid 5 --chunk 512`, then `--chunk 64`. Write `missing` in place of an absent disk. Wrong settings give few folders and DAMAGED files. For RAID 1, scanning one disk alone is enough. Use a new `--out` folder for each try.
 - **Only file names, no content:** the initialization cleared the file records. Excel files appear under `(name lost)`. For databases, recommend UFS Explorer or a lab.
-- **Thin volume warning, ZFS or encryption:** this tool is not enough. Recommend UFS Explorer Professional on the same copies; its trial scans for free.
+- **ZFS or encryption:** this tool is not enough. Recommend UFS Explorer Professional on the same copies; its trial scans for free.
 - **SSD disks:** an initialization may have erased them for good (TRIM). Say so early.
 - **Nothing found:** stop. Recommend a recovery lab with the original disks.

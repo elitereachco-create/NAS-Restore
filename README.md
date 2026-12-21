@@ -33,7 +33,7 @@ Finds old files on the disks of a QNAP NAS that was initialized by mistake. It o
    claude
    ```
 
-4. Tell Claude: **"Start the NAS recovery."** It follows [CLAUDE.md](CLAUDE.md) and tells you when to connect the disks.
+4. Tell Claude: **"Start the NAS recovery."** It reads [HANDOFF.md](HANDOFF.md) and [CLAUDE.md](CLAUDE.md), and tells you when to connect the disks.
 
 ## What the result means
 
@@ -50,7 +50,8 @@ Excel files that lost their name appear under `(name lost)` with their sheet nam
 ## Limits
 
 - Reads RAID 0, 1, 5, 6 and 10, JBOD and single disks with ext4, which is what QNAP QTS uses.
-- Does not read QuTS hero (ZFS), encrypted volumes, or volumes stored in scattered pieces (thin volumes). It says so when it finds one. Use [UFS Explorer Professional](https://www.ufsexplorer.com/ufs-explorer-professional-recovery/) for those.
+- Reads volumes stored in scattered pieces (thin volumes) as long as their map is still on the disks. An initialization starts a new map; the scan looks for what is left of the old one.
+- Does not read QuTS hero (ZFS) or encrypted volumes. It says so when it finds one. Use [UFS Explorer Professional](https://www.ufsexplorer.com/ufs-explorer-professional-recovery/) for those.
 - Cannot bring back data that was overwritten. If a disk clicks, disappears or gives read errors, stop and use a recovery lab.
 
 ## Tests

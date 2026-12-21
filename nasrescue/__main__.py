@@ -9,7 +9,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import catalog, layout, report
+from . import catalog, layout, report, thin
 from .blockio import RawSource, SourceError
 from .disks import list_disks
 from .image import copy_disk
@@ -116,7 +116,7 @@ def _inspect(view) -> list[str]:
 
 def cmd_check(args) -> int:
     view, notes = _open(args)
-    notes += _inspect(view)
+    notes += _inspect(view) + thin.open_areas(view)[1]
     print("\n".join(notes))
     print(f"Data area: {view.size / GB:.1f} GB. Nothing was changed on the disks.")
     return 0
@@ -144,41 +144,80 @@ def _catalog(args, view, db):
     return catalog.build(db, view, tuple(args.keyword or ()))
 
 
+def _areas(view) -> tuple[list[thin.Area], list[str]]:
+    """What to scan: the whole data area, or each scattered (thin) volume put back in order."""
+    starts = tuple(layout.volume_starts(view))
+    areas, notes = thin.open_areas(view, starts)
+    return areas or [thin.Area("", view, starts=starts)], notes
+
+
+def _scan_area(args, area: thin.Area, out: Path) -> dict:
+    db = open_db(out / area.database)
+    set_info(db, finished="", unreadable="")
+    try:
+        sweep(area.view, db, stop_at=int(args.first_gb * GB) if args.first_gb else None, starts=area.starts)
+        found = area.settle(_catalog(args, area.view, db))
+    except thin.MAP_ERRORS:
+        db.rollback()
+        set_info(db, unreadable="yes" if area.is_old else "")
+        db.commit()
+        raise
+    if int(get_info(db, "position", "0")) >= area.view.size:
+        set_info(db, finished=datetime.now().isoformat())
+    db.commit()
+    return found
+
+
 def cmd_scan(args) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     view, notes = _open(args)
-    notes += _inspect(view)
+    areas, more = _areas(view)
+    notes += _inspect(view) + more
     print("\n".join(notes), flush=True)
-    db = open_db(out / "scan.db")
-    set_info(db, finished="")
-    sweep(view, db, stop_at=int(args.first_gb * GB) if args.first_gb else None, starts=tuple(layout.volume_starts(view)))
-    found = _catalog(args, view, db)
-    notes += _describe_systems(found) + _report_bad(args)
+    results, summary = [], []
+    for area in areas:
+        if area.name:
+            print(f"\nScanning {area.name}", flush=True)
+        try:
+            results.append(_scan_area(args, area, out))
+        except thin.MAP_ERRORS as err:
+            if not area.is_old:
+                raise
+            summary.append(f"WARNING: {area.name} could not be scanned ({type(err).__name__}: {err})")
+            continue
+        summary += [f"{area.name}: {note}" if area.name else note for note in _describe_systems(results[-1])]
+    found = thin.merge(results)
+    summary += _report_bad(args)
+    notes += summary
     if args.first_gb:
         notes.append(f"Only the first {args.first_gb} GB were scanned")
     report.write_csv(found["files"], out / "files.csv")
     report.write_html(found, notes, out / "report.html")
-    if int(get_info(db, "position", "0")) >= view.size:
-        set_info(db, finished=datetime.now().isoformat())
-    db.commit()
-    print("\n".join(_describe_systems(found) + _report_bad(args)))
+    print("\n".join(summary))
     print(f"\n{report.verdict(found)}\nOpen {out / 'report.html'} (full list: {out / 'files.csv'})")
     return 0
 
 
-def cmd_pull(args) -> int:
-    path = Path(args.out) / "scan.db"
+def _scanned(args, area: thin.Area) -> dict | None:
+    path = Path(args.out) / area.database
     if not path.exists():
-        raise SourceError(f"No scan found in {args.out}. Run scan first.")
-    view, _ = _open(args)
+        raise SourceError(f"No scan of these disks found in {args.out}. Run scan first.")
     db = open_db(path)
     if not get_info(db, "finished"):
+        if get_info(db, "unreadable"):
+            return None  # the report already says that this old volume could not be scanned
         raise SourceError("The scan has not finished yet. Run the same scan command again to complete it.")
-    if get_info(db, "fingerprint") != fingerprint(view):
+    if get_info(db, "fingerprint") != fingerprint(area.view):
         raise SourceError("These disks or RAID settings differ from the ones that were scanned. Use exactly the same ones.")
+    return area.settle(_catalog(args, area.view, db))
+
+
+def cmd_pull(args) -> int:
+    view, _ = _open(args)
+    results = [found for found in (_scanned(args, area) for area in _areas(view)[0]) if found]
     statuses = {"GOOD", "LIKELY", "FOUND"} | ({"DAMAGED"} if args.damaged else set())
-    chosen = choose(_catalog(args, view, db)["files"], args.match, statuses)
+    chosen = choose(thin.merge(results)["files"], args.match, statuses)
     print(f"{len(chosen):,} files match; saving {min(len(chosen), args.limit):,}")
     saved, failed = pull(chosen[:args.limit], Path(args.to))
     print("\n".join([f"Saved {saved:,} files to {args.to}" + (f"; {failed:,} failed" if failed else ""), *_report_bad(args)]))
