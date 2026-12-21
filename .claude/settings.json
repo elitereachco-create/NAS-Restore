@@ -1,0 +1,44 @@
+{
+  "env": {
+    "CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"
+  },
+  "permissions": {
+    "deny": [
+      "Bash(diskpart:*)",
+      "Bash(format:*)",
+      "Bash(chkdsk:*)",
+      "Bash(dd:*)",
+      "Bash(mdadm:*)",
+      "Bash(wsl --mount:*)",
+      "PowerShell(diskpart:*)",
+      "PowerShell(format:*)",
+      "PowerShell(chkdsk:*)",
+      "PowerShell(Initialize-Disk:*)",
+      "PowerShell(Clear-Disk:*)",
+      "PowerShell(Set-Disk:*)",
+      "PowerShell(Format-Volume:*)",
+      "PowerShell(New-Partition:*)",
+      "PowerShell(Remove-Partition:*)",
+      "PowerShell(Set-Partition:*)",
+      "PowerShell(Repair-Volume:*)",
+      "PowerShell(wsl --mount:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.py"
+            ],
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

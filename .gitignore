@@ -1,0 +1,19 @@
+# Company data must never reach this (public) repository.
+/work/
+/output/
+/recovered/
+*.img
+*.dd
+*.raw
+*.db
+*.db-*
+*.csv
+*.xls*
+*.mdf
+*.bak
+report*.html
+*.badmap.json
+*.log
+.claude/settings.local.json
+__pycache__/
+.venv/
